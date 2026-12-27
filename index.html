@@ -2197,7 +2197,7 @@
             <label class="text-[11px] font-bold text-ios-gray uppercase block mb-1">Category</label>
             <select id="taskInputCat" class="w-full h-12 px-3 rounded-xl bg-ios-surfaceHigh border border-white/10 text-xs text-white">
               <option value="packing">Luggage Packing</option>
-              <option value="task">Pre-Trip Task</option>
+              <option value="tasks">Pre-Trip Task</option>
             </select>
           </div>
           <div>
@@ -5845,7 +5845,10 @@
       const container = document.getElementById("checklistItemsContainer");
       if (!container) return;
 
-      const items = (trip.tasks || []).filter(t => t.category === checklistMode);
+      const items = (trip.tasks || []).filter(t => {
+        if (checklistMode === "tasks") return t.category === "tasks" || t.category === "task";
+        return t.category === checklistMode;
+      });
       if (items.length === 0) {
         container.innerHTML = `
           <div class="p-8 text-center text-ios-gray text-xs rounded-2xl bg-ios-surface border border-white/5 space-y-2">
