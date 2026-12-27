@@ -611,6 +611,58 @@
       </div>
     </section>
 
+    <!-- TAB 9: PLANNING & IDEAS BOARD -->
+    <section id="tab-planning" class="trip-subview hidden p-4 space-y-4">
+      <div class="flex items-center justify-between px-1">
+        <div>
+          <h2 class="text-xl font-bold text-white tracking-tight">Planning & Ideas</h2>
+          <p class="text-xs text-ios-gray font-medium">Quick-capture activities & possible locations</p>
+        </div>
+        <span id="planningCountBadge" class="px-2.5 py-1 rounded-full bg-ios-teal/15 text-ios-teal border border-ios-teal/30 text-[10px] font-bold">0 Ideas</span>
+      </div>
+
+      <!-- Quick Add Card -->
+      <form onsubmit="handleQuickAddPlanningItem(event)" class="p-4 rounded-3xl bg-ios-surface border border-white/10 space-y-3 shadow-md">
+        <!-- Type Selector Toggle -->
+        <input type="hidden" id="planInputType" value="activity">
+        <div class="grid grid-cols-2 p-1 rounded-xl bg-ios-surfaceHigh border border-white/5 text-xs font-bold">
+          <button type="button" id="btnPlanTypeActivity" onclick="setPlanningInputType('activity')" class="py-1.5 rounded-lg bg-white text-black shadow-xs transition flex items-center justify-center space-x-1.5">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Activity Idea</span>
+          </button>
+          <button type="button" id="btnPlanTypeLocation" onclick="setPlanningInputType('location')" class="py-1.5 rounded-lg text-ios-gray transition flex items-center justify-center space-x-1.5">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+            <span>Possible Location</span>
+          </button>
+        </div>
+
+        <div class="space-y-2.5">
+          <input type="text" id="planInputTitle" required placeholder="e.g. Rooftop mezcal bar or hidden beach..." class="w-full h-11 px-3.5 rounded-xl bg-ios-surfaceHigh border border-white/10 text-xs text-white placeholder-gray-500">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" id="planInputCity" placeholder="City / Region (optional)" class="w-full h-11 px-3.5 rounded-xl bg-ios-surfaceHigh border border-white/10 text-xs text-white placeholder-gray-500">
+            <input type="text" id="planInputNotes" placeholder="Quick note or link..." class="w-full h-11 px-3.5 rounded-xl bg-ios-surfaceHigh border border-white/10 text-xs text-white placeholder-gray-500">
+          </div>
+        </div>
+
+        <button type="submit" class="w-full h-11 rounded-xl bg-ios-teal text-black font-bold text-xs flex items-center justify-center space-x-1.5 active:scale-95 transition shadow-glow-teal">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>Quick Add to Planning Board</span>
+        </button>
+      </form>
+
+      <!-- Filter Pills -->
+      <div class="flex items-center space-x-1.5 overflow-x-auto ios-scroll py-0.5">
+        <button onclick="setPlanningFilter('all')" class="plan-filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-black shrink-0 transition" data-filter="all">All Ideas</button>
+        <button onclick="setPlanningFilter('activity')" class="plan-filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-ios-surface text-white border border-white/10 shrink-0 transition" data-filter="activity">✨ Activity Ideas</button>
+        <button onclick="setPlanningFilter('location')" class="plan-filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-ios-surface text-white border border-white/10 shrink-0 transition" data-filter="location">📍 Possible Locations</button>
+      </div>
+
+      <!-- Saved Planning Ideas List -->
+      <div id="planningListContainer" class="space-y-2.5">
+        <!-- Populated by JS -->
+      </div>
+    </section>
+
   </main>
 
   <!-- ==================== FROSTED BOTTOM TAB BAR ==================== -->
@@ -618,6 +670,10 @@
     <button onclick="switchTripSubTab('overview')" class="nav-tab-btn flex-1 min-w-[56px] py-1 flex flex-col items-center space-y-0.5 text-ios-teal active:scale-95 transition shrink-0" data-tab="overview">
       <i data-lucide="compass" class="w-5 h-5"></i>
       <span class="text-[10px] font-semibold tracking-tight">Overview</span>
+    </button>
+    <button onclick="switchTripSubTab('planning')" class="nav-tab-btn flex-1 min-w-[56px] py-1 flex flex-col items-center space-y-0.5 text-ios-gray active:scale-95 transition shrink-0" data-tab="planning">
+      <i data-lucide="lightbulb" class="w-5 h-5"></i>
+      <span class="text-[10px] font-semibold tracking-tight">Planning</span>
     </button>
     <button onclick="switchTripSubTab('schedule')" class="nav-tab-btn flex-1 min-w-[56px] py-1 flex flex-col items-center space-y-0.5 text-ios-gray active:scale-95 transition shrink-0" data-tab="schedule">
       <i data-lucide="calendar" class="w-5 h-5"></i>
@@ -2569,6 +2625,7 @@
     let activityScheduleStatusFilter = "all"; // "all" | "scheduled" | "optional"
     let transportFilter = "all";
     let checklistMode = "packing"; // "packing" | "tasks"
+    let planningFilter = "all"; // "all" | "activity" | "location"
 
     // Map object & layer references
     let map = null;
@@ -2930,7 +2987,85 @@
       }, 2800);
     }
 
+    function resetAddSheetForm(sheetId) {
+      const sheet = document.getElementById(sheetId);
+      if (!sheet) return;
+
+      // Reset any inner form elements
+      const form = sheet.querySelector("form");
+      if (form) {
+        form.reset();
+      }
+
+      const trip = getActiveTrip();
+
+      // Explicitly reset specific modals to fresh, clean states
+      if (sheetId === "sheetAddStay") {
+        tempBreakfastState = false;
+        const lbl = document.getElementById("labelBreakfast");
+        if (lbl) {
+          lbl.innerText = "Room Only";
+          lbl.classList.remove("text-ios-green");
+        }
+        toggleCancelDeadlineField();
+        if (trip) {
+          const checkIn = document.getElementById("inputStayCheckIn");
+          const checkOut = document.getElementById("inputStayCheckOut");
+          if (checkIn) checkIn.value = trip.startDate || "";
+          if (checkOut) checkOut.value = trip.endDate || "";
+        }
+      } else if (sheetId === "sheetAddFlight") {
+        const dep = document.getElementById("inputFlightDepTime");
+        const arr = document.getElementById("inputFlightArrTime");
+        if (dep) dep.value = "";
+        if (arr) arr.value = "";
+      } else if (sheetId === "sheetAddTransport") {
+        const pick = document.getElementById("transInputPickupTime");
+        const drop = document.getElementById("transInputDropoffTime");
+        if (pick) pick.value = "";
+        if (drop) drop.value = "";
+        updateTransportFormFields();
+      } else if (sheetId === "sheetAddActivityManual") {
+        setAddActivityStatus("scheduled");
+        if (trip) {
+          const actDate = document.getElementById("manualActDate");
+          if (actDate) actDate.value = trip.startDate || "";
+        }
+      } else if (sheetId === "sheetAddActivity") {
+        setEventModalStatus("scheduled");
+        if (trip) {
+          const evDate = document.getElementById("inputActDate");
+          if (evDate) evDate.value = trip.startDate || "";
+          const evTime = document.getElementById("inputActTime");
+          if (evTime) evTime.value = "10:00";
+        }
+      } else if (sheetId === "sheetAddExpense") {
+        const desc = document.getElementById("manualExpDesc");
+        const cost = document.getElementById("manualExpCost");
+        if (desc) desc.value = "";
+        if (cost) cost.value = "";
+      } else if (sheetId === "sheetAddTask") {
+        const title = document.getElementById("taskInputTitle");
+        if (title) title.value = "";
+      } else if (sheetId === "sheetNewTrip") {
+        const title = document.getElementById("newTripTitle");
+        const route = document.getElementById("newTripRoute");
+        const start = document.getElementById("newTripStartDate");
+        const end = document.getElementById("newTripEndDate");
+        const budget = document.getElementById("newTripBudget");
+        if (title) title.value = "";
+        if (route) route.value = "";
+        if (start) start.value = "";
+        if (end) end.value = "";
+        if (budget) budget.value = "";
+      }
+    }
+
     function openBottomSheet(sheetId) {
+      // If it's an "Add" sheet or form, clear all previous inputs first
+      if (sheetId.startsWith("sheetAdd") || sheetId === "sheetNewTrip") {
+        resetAddSheetForm(sheetId);
+      }
       const el = document.getElementById(sheetId);
       if (el) el.classList.remove("hidden");
       lucide.createIcons();
@@ -3919,7 +4054,8 @@
         // Find base hotel for this night
         const hotel = (trip.stays || []).find(s => s.checkIn <= d.dateStr && s.checkOut > d.dateStr);
         const dayFlights = (trip.flights || []).filter(f => (f.departureTime || "").startsWith(d.dateStr));
-        const dayTransit = (trip.transports || []).filter(t => (t.pickupTime || "").startsWith(d.dateStr));
+        const dayTransitPickups = (trip.transports || []).filter(t => (t.pickupTime || "").startsWith(d.dateStr));
+        const dayTransitDropoffs = (trip.transports || []).filter(t => (t.dropoffTime || "").startsWith(d.dateStr));
         // ONLY include activities that are marked as isScheduled (not optional)
         const dayActivities = (trip.activities || []).filter(a => a.date === d.dateStr && a.isScheduled !== false);
 
@@ -3948,10 +4084,17 @@
                 </div>
               `).join("")}
 
-              ${dayTransit.map(t => `
+              ${dayTransitPickups.map(t => `
                 <div class="flex items-center space-x-1.5 text-ios-green">
                   <i data-lucide="car" class="w-3.5 h-3.5"></i>
-                  <span>Transit: ${t.operator} (${t.pickupPlace} ➔ ${t.dropoffPlace})</span>
+                  <span>Transit Pickup: ${t.operator} (${t.pickupPlace} ➔ ${t.dropoffPlace})</span>
+                </div>
+              `).join("")}
+
+              ${dayTransitDropoffs.map(t => `
+                <div class="flex items-center space-x-1.5 text-emerald-300">
+                  <i data-lucide="flag" class="w-3.5 h-3.5"></i>
+                  <span>Transit Drop-off: ${t.operator} (${t.dropoffPlace})</span>
                 </div>
               `).join("")}
 
@@ -4049,30 +4192,27 @@
         (trip.transports || []).forEach(t => {
           events.push({
             type: "transport",
+            subType: "pickup",
             dateStr: (t.pickupTime || "").split("T")[0],
             timeStr: (t.pickupTime || "").split("T")[1] || "09:00",
-            title: `Transit: ${t.operator}`,
+            title: `Transit Pickup: ${t.operator}`,
             subtitle: `${t.pickupPlace} ➔ ${t.dropoffPlace} • ${t.notes || ''}`,
             cost: t.cost,
             paidBy: t.paidBy,
             raw: t
           });
-        });
-      }
 
-      // Activities (ONLY include if scheduled, ignore optional)
-      if (scheduleTypeFilter === "all" || scheduleTypeFilter === "activity") {
-        (trip.activities || []).forEach(a => {
-          if (a.isScheduled !== false) {
+          if (t.dropoffTime) {
             events.push({
-              type: "activity",
-              dateStr: a.date,
-              timeStr: a.time || "09:00",
-              title: a.title,
-              subtitle: `${a.city} • ${a.approxDuration || ''} • ${a.priority || 'Should-Do'}`,
-              cost: a.cost,
-              paidBy: a.paidBy,
-              raw: a
+              type: "transport",
+              subType: "dropoff",
+              dateStr: (t.dropoffTime || "").split("T")[0],
+              timeStr: (t.dropoffTime || "").split("T")[1] || "17:00",
+              title: `🏁 Transit Drop-off: ${t.operator}`,
+              subtitle: `Drop-off at ${t.dropoffPlace}${t.notes ? ' • ' + t.notes : ''}`,
+              cost: null,
+              paidBy: null,
+              raw: t
             });
           }
         });
@@ -4107,7 +4247,10 @@
           badgeColor = ev.subType === "checkout" ? "bg-ios-purple/30 text-purple-200" : "bg-ios-purple/20 text-ios-purple";
           iconName = ev.subType === "checkout" ? "log-out" : "hotel";
         }
-        else if (ev.type === "transport") { badgeColor = "bg-ios-green/20 text-ios-green"; iconName = "car"; }
+        else if (ev.type === "transport") {
+          badgeColor = ev.subType === "dropoff" ? "bg-ios-green/30 text-emerald-200" : "bg-ios-green/20 text-ios-green";
+          iconName = ev.subType === "dropoff" ? "flag" : "car";
+        }
         else if (ev.type === "activity") { badgeColor = "bg-ios-orange/20 text-ios-orange"; iconName = "map-pin"; }
 
         return `
@@ -5532,6 +5675,181 @@
       renderChecklistsTab();
     }
 
+    // ==================== PLANNING & IDEAS BOARD ====================
+    function setPlanningInputType(type) {
+      const hidden = document.getElementById("planInputType");
+      const btnAct = document.getElementById("btnPlanTypeActivity");
+      const btnLoc = document.getElementById("btnPlanTypeLocation");
+      const titleInput = document.getElementById("planInputTitle");
+      if (!hidden || !btnAct || !btnLoc) return;
+
+      hidden.value = type;
+      if (type === "activity") {
+        btnAct.className = "py-1.5 rounded-lg bg-white text-black shadow-xs transition flex items-center justify-center space-x-1.5";
+        btnLoc.className = "py-1.5 rounded-lg text-ios-gray transition flex items-center justify-center space-x-1.5";
+        if (titleInput) titleInput.placeholder = "e.g. Rooftop mezcal bar or hidden beach...";
+      } else {
+        btnLoc.className = "py-1.5 rounded-lg bg-white text-black shadow-xs transition flex items-center justify-center space-x-1.5";
+        btnAct.className = "py-1.5 rounded-lg text-ios-gray transition flex items-center justify-center space-x-1.5";
+        if (titleInput) titleInput.placeholder = "e.g. San Miguel de Allende or Isla Holbox...";
+      }
+    }
+
+    function setPlanningFilter(filter) {
+      planningFilter = filter;
+      document.querySelectorAll(".plan-filter-chip").forEach(btn => {
+        if (btn.getAttribute("data-filter") === filter) {
+          btn.className = "plan-filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-black shrink-0 transition";
+        } else {
+          btn.className = "plan-filter-chip px-3 py-1.5 rounded-full text-xs font-semibold bg-ios-surface text-white border border-white/10 shrink-0 transition";
+        }
+      });
+      renderPlanningTab();
+    }
+
+    function handleQuickAddPlanningItem(e) {
+      e.preventDefault();
+      const trip = getActiveTrip();
+      if (!trip) return;
+      if (!trip.planningIdeas) trip.planningIdeas = [];
+
+      const type = document.getElementById("planInputType")?.value || "activity";
+      const title = document.getElementById("planInputTitle")?.value?.trim();
+      const city = document.getElementById("planInputCity")?.value?.trim() || "";
+      const notes = document.getElementById("planInputNotes")?.value?.trim() || "";
+
+      if (!title) return;
+
+      trip.planningIdeas.unshift({
+        id: "plan_" + Date.now(),
+        type,
+        title,
+        city,
+        notes,
+        createdAt: new Date().toISOString()
+      });
+
+      document.getElementById("planInputTitle").value = "";
+      document.getElementById("planInputCity").value = "";
+      document.getElementById("planInputNotes").value = "";
+
+      saveState();
+      renderPlanningTab();
+      showToast(`Saved ${type === "location" ? "location" : "activity"} idea!`);
+    }
+
+    function promotePlanningIdea(ideaId) {
+      const trip = getActiveTrip();
+      if (!trip || !trip.planningIdeas) return;
+      const idea = trip.planningIdeas.find(i => i.id === ideaId);
+      if (!idea) return;
+
+      if (idea.type === "location") {
+        // Pre-fill Add Stay modal with this location
+        switchTripSubTab("stays");
+        openBottomSheet("sheetAddStay");
+        setTimeout(() => {
+          const cityEl = document.getElementById("inputStayCity");
+          const nameEl = document.getElementById("inputStayName");
+          if (cityEl) cityEl.value = idea.city || idea.title;
+          if (nameEl && idea.city) nameEl.value = idea.title;
+        }, 120);
+        showToast(`Pre-filled stay for "${idea.title}"`);
+      } else {
+        // Add directly to Activities as Optional
+        if (!trip.activities) trip.activities = [];
+        trip.activities.push({
+          id: "act_" + Date.now(),
+          title: idea.title,
+          city: idea.city || extractTripDestinationContext(trip) || "",
+          category: "Tours & Excursions",
+          priority: "Could-Do",
+          isScheduled: false,
+          distanceFromCentre: "",
+          approxDuration: "",
+          cost: 0,
+          date: trip.startDate,
+          time: "10:00",
+          paidBy: (trip.companions && trip.companions[0]) || "Dean",
+          url: idea.notes.startsWith("http") ? idea.notes : "",
+          notes: idea.notes.startsWith("http") ? "" : idea.notes
+        });
+        trip.planningIdeas = trip.planningIdeas.filter(i => i.id !== ideaId);
+        saveState();
+        renderAllViews();
+        showToast(`Moved "${idea.title}" to Activities (Optional)!`);
+      }
+    }
+
+    function removePlanningIdea(ideaId) {
+      const trip = getActiveTrip();
+      if (!trip || !trip.planningIdeas) return;
+      trip.planningIdeas = trip.planningIdeas.filter(i => i.id !== ideaId);
+      saveState();
+      renderPlanningTab();
+      showToast("Idea removed.");
+    }
+
+    function renderPlanningTab() {
+      const trip = getActiveTrip();
+      const container = document.getElementById("planningListContainer");
+      const badge = document.getElementById("planningCountBadge");
+      if (!container) return;
+
+      const allIdeas = trip.planningIdeas || [];
+      if (badge) {
+        badge.innerText = `${allIdeas.length} ${allIdeas.length === 1 ? "Idea" : "Ideas"}`;
+      }
+
+      const list = planningFilter === "all"
+        ? allIdeas
+        : allIdeas.filter(i => i.type === planningFilter);
+
+      if (list.length === 0) {
+        container.innerHTML = `
+          <div class="p-8 text-center text-ios-gray text-xs rounded-2xl bg-ios-surface border border-white/5 space-y-1">
+            <p>No planning ideas saved yet.</p>
+            <p class="text-[11px] text-gray-500">Use the quick-add box above to brainstorm activities and possible stops.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = list.map(idea => {
+        const isLoc = idea.type === "location";
+        return `
+          <div class="p-4 rounded-2xl bg-ios-surface border border-white/10 space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-start space-x-2.5 min-w-0">
+                <div class="w-8 h-8 rounded-xl ${isLoc ? 'bg-ios-purple/20 text-ios-purple' : 'bg-ios-orange/20 text-ios-orange'} flex items-center justify-center shrink-0 mt-0.5">
+                  <i data-lucide="${isLoc ? 'map-pin' : 'sparkles'}" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <span class="text-[9px] font-bold uppercase tracking-wider ${isLoc ? 'text-ios-purple' : 'text-ios-orange'} block">${isLoc ? 'Possible Location' : 'Activity Idea'}</span>
+                  <h4 class="text-sm font-bold text-white truncate">${idea.title}</h4>
+                  ${idea.city ? `<p class="text-[11px] text-ios-gray">${idea.city}</p>` : ''}
+                </div>
+              </div>
+              <button onclick="removePlanningIdea('${idea.id}')" class="w-7 h-7 rounded-full bg-white/5 hover:bg-ios-red/20 text-gray-400 hover:text-ios-red flex items-center justify-center transition shrink-0" title="Delete idea">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+
+            ${idea.notes ? `<p class="text-xs text-gray-400 bg-ios-surfaceHigh/60 px-3 py-2 rounded-xl border border-white/5 break-words">${idea.notes}</p>` : ''}
+
+            <div class="flex items-center justify-end pt-1">
+              <button onclick="promotePlanningIdea('${idea.id}')" class="h-8 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[11px] font-bold text-ios-teal flex items-center space-x-1 transition active:scale-95">
+                <i data-lucide="${isLoc ? 'hotel' : 'arrow-up-right'}" class="w-3.5 h-3.5"></i>
+                <span>${isLoc ? 'Plan Stay Here' : 'Move to Activities'}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      lucide.createIcons();
+    }
+
     // ==================== SHARE & JOIN TRIP LOGIC ====================
     function openShareTripSheet() {
       const trip = getActiveTrip();
@@ -6042,6 +6360,7 @@
     // ==================== MASTER RENDER ORCHESTRATION ====================
     function renderAllViews() {
       renderOverviewTab();
+      renderPlanningTab();
       renderActivitiesList();
       renderStaysTab();
       renderFlightsTab();
