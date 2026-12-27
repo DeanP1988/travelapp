@@ -2393,6 +2393,133 @@
     </button>
   </div>
 
+  <!-- ==================== CLOUD SYNC (FIREBASE) ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, getDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+    let db = null;
+    let auth = null;
+    let currentUser = null;
+    let activeTripUnsubscribe = null;
+    let isCloudReady = false;
+
+    async function initCloudSync() {
+      if (typeof __firebase_config === 'undefined') {
+        console.warn("Cloud config not found; running in offline/local mode.");
+        return;
+      }
+
+      try {
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+
+        // RULE 3: Authenticate FIRST before any Firestore operations
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          currentUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          currentUser = cred.user;
+        }
+
+        isCloudReady = true;
+        window.cloudSync = {
+          saveTripToCloud,
+          fetchTripByCode,
+          listenToActiveTrip
+        };
+
+        // Start listening to the currently active trip
+        const active = typeof getActiveTrip === 'function' ? getActiveTrip() : null;
+        if (active && active.inviteCode) {
+          listenToActiveTrip(active.inviteCode);
+        }
+      } catch (err) {
+        console.error("Cloud sync initialization error:", err);
+      }
+    }
+
+    // Save/update a trip document in public shared collection keyed by its inviteCode
+    async function saveTripToCloud(trip) {
+      if (!isCloudReady || !currentUser || !db || !trip || !trip.inviteCode) return;
+      try {
+        const codeKey = trip.inviteCode.trim().toUpperCase();
+        // RULE 1: Strict public data path
+        const tripRef = doc(db, 'artifacts', appId, 'public', 'data', 'shared_trips', codeKey);
+        await setDoc(tripRef, {
+          ...trip,
+          updatedAt: new Date().toISOString(),
+          updatedBy: currentUser.uid
+        }, { merge: true });
+      } catch (err) {
+        console.error("Failed to save trip to cloud:", err);
+      }
+    }
+
+    // Fetch a shared trip from the cloud by its 6-character invite code
+    async function fetchTripByCode(code) {
+      if (!isCloudReady || !currentUser || !db || !code) return null;
+      try {
+        const codeKey = code.trim().toUpperCase();
+        const tripRef = doc(db, 'artifacts', appId, 'public', 'data', 'shared_trips', codeKey);
+        const snap = await getDoc(tripRef);
+        if (snap.exists()) {
+          return snap.data();
+        }
+        return null;
+      } catch (err) {
+        console.error("Failed to fetch trip from cloud:", err);
+        return null;
+      }
+    }
+
+    // Subscribe to real-time updates for the active trip
+    function listenToActiveTrip(inviteCode) {
+      if (!isCloudReady || !currentUser || !db || !inviteCode) return;
+      if (activeTripUnsubscribe) {
+        activeTripUnsubscribe();
+        activeTripUnsubscribe = null;
+      }
+
+      const codeKey = inviteCode.trim().toUpperCase();
+      const tripRef = doc(db, 'artifacts', appId, 'public', 'data', 'shared_trips', codeKey);
+
+      activeTripUnsubscribe = onSnapshot(
+        tripRef,
+        (snap) => {
+          if (!snap.exists()) return;
+          const cloudTrip = snap.data();
+          if (cloudTrip.updatedBy === currentUser.uid) return; // Ignore own echoed write
+
+          if (typeof state !== 'undefined' && Array.isArray(state.trips)) {
+            const idx = state.trips.findIndex(t => (t.inviteCode || "").toUpperCase() === codeKey);
+            if (idx >= 0) {
+              state.trips[idx] = { ...state.trips[idx], ...cloudTrip };
+              if (state.activeTripId === state.trips[idx].id && typeof renderAllViews === 'function') {
+                renderAllViews();
+              }
+            }
+          }
+        },
+        (error) => {
+          console.error("Cloud snapshot listener error:", error);
+        }
+      );
+    }
+
+    // Boot cloud sync after DOM loads
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", initCloudSync);
+    } else {
+      initCloudSync();
+    }
+  </script>
+
   <!-- ==================== JAVASCRIPT APPLICATION CORE ==================== -->
   <script>
     // State Store Version & Deployment Stamp
@@ -2705,31 +2832,20 @@
       } catch (e) {
         console.error("Save state error:", e);
       }
+      // Push active trip updates to the cloud in the background
+      if (window.cloudSync && typeof window.cloudSync.saveTripToCloud === 'function') {
+        const activeTrip = getActiveTrip();
+        if (activeTrip) {
+          window.cloudSync.saveTripToCloud(activeTrip);
+        }
+      }
     }
 
     function getActiveTrip() {
-      let trip = state.trips.find(t => t.id === state.activeTripId);
-      if (!trip && state.trips.length > 0) {
-        state.activeTripId = state.trips[0].id;
-        trip = state.trips[0];
+      if (!state || !Array.isArray(state.trips) || state.trips.length === 0) {
+        return DEFAULT_SEED_DATA.trips[0];
       }
-      return trip || state.trips[0];
-    }
-
-    function escapeQuotes(str) {
-      return (str || "").replace(/'/g, "\\'");
-    }
-
-    // ==================== CALENDAR & 5-MIN WHEEL TIME PICKER HELPERS ====================
-    function triggerPicker(id) {
-      const el = document.getElementById(id);
-      if (el) {
-        if (typeof el.showPicker === 'function') {
-          try { el.showPicker(); } catch (err) { el.focus(); }
-        } else {
-          el.focus();
-        }
-      }
+      return state.trips.find(t => t.id === state.activeTripId) || state.trips[0];
     }
 
     function openDatePickerFallback(inputEl) {
@@ -2916,6 +3032,11 @@
     }
 
     // ==================== UTILITY HELPERS ====================
+    function escapeQuotes(str) {
+      if (!str) return "";
+      return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
+    }
+
     function formatMoney(amount) {
       return "$" + Number(amount || 0).toLocaleString();
     }
@@ -3203,57 +3324,115 @@
     function selectTrip(tripId) {
       state.activeTripId = tripId;
       saveState();
+      if (window.cloudSync && typeof window.cloudSync.listenToActiveTrip === 'function') {
+        const active = getActiveTrip();
+        if (active && active.inviteCode) {
+          window.cloudSync.listenToActiveTrip(active.inviteCode);
+        }
+      }
       closeBottomSheet("sheetHolidayHub");
       renderAllViews();
       recenterMap();
       showToast("Switched holiday trip!");
     }
+    async function handleJoinTripSubmit() {
+      const input = document.getElementById("inputJoinCode");
+      const codeOrPayload = (input?.value || "").trim();
 
-    function handleCreateNewTrip(e) {
-      e.preventDefault();
-      const title = document.getElementById("newTripTitle").value.trim();
-      const route = document.getElementById("newTripRoute").value.trim();
-      const startDate = document.getElementById("newTripStartDate").value;
-      const endDate = document.getElementById("newTripEndDate").value;
-      const budgetCap = parseFloat(document.getElementById("newTripBudget").value) || 5000;
-      const companionsRaw = document.getElementById("newTripCompanions").value || "Dean, Hannah";
-      const companions = companionsRaw.split(",").map(c => c.trim()).filter(Boolean);
+      if (!codeOrPayload) {
+        showToast("Please enter an invite code or sync bundle!", false);
+        return;
+      }
 
-      const newId = "trip_" + Date.now();
-      const inviteCode = (title.substring(0, 3).toUpperCase() + "-" + Math.random().toString(36).substring(2, 5).toUpperCase());
+      // Check 1: Is it a full portable sync bundle payload?
+      const decodedTrip = decodeTripSyncPayload(codeOrPayload);
+      if (decodedTrip) {
+        const newTrip = {
+          ...decodedTrip,
+          id: "trip_" + Date.now(),
+          inviteCode: decodedTrip.inviteCode || (decodedTrip.title.substring(0, 3).toUpperCase() + "-" + Math.random().toString(36).substring(2, 5).toUpperCase())
+        };
 
-      const newTrip = {
-        id: newId,
-        title,
-        route,
-        startDate,
-        endDate,
-        budgetCap,
-        inviteCode,
-        companions: companions.length ? companions : ["Dean", "Hannah"],
-        budgetShares: {},
-        flights: [],
-        stays: [],
-        transports: [],
-        activities: [],
-        tasks: []
-      };
+        // If a trip with this code already exists, update it; otherwise append
+        const existingIdx = state.trips.findIndex(t => t.inviteCode && t.inviteCode.toUpperCase() === newTrip.inviteCode.toUpperCase());
+        if (existingIdx >= 0) {
+          state.trips[existingIdx] = { ...state.trips[existingIdx], ...newTrip };
+          state.activeTripId = state.trips[existingIdx].id;
+        } else {
+          state.trips.push(newTrip);
+          state.activeTripId = newTrip.id;
+        }
 
-      // Set initial equal budget percentage distribution
-      const comps = newTrip.companions;
-      const equalShare = Math.round(100 / comps.length);
-      comps.forEach((c, idx) => {
-        newTrip.budgetShares[c] = idx === 0 ? 100 - equalShare * (comps.length - 1) : equalShare;
-      });
+        saveState();
+        input.value = "";
+        closeBottomSheet("sheetJoinTrip");
+        closeBottomSheet("sheetHolidayHub");
+        renderAllViews();
+        recenterMap();
+        showToast(`Imported & Synced "${newTrip.title}"!`);
+        return;
+      }
 
-      state.trips.push(newTrip);
-      state.activeTripId = newId;
-      saveState();
-      closeBottomSheet("sheetNewTrip");
-      closeBottomSheet("sheetHolidayHub");
-      renderAllViews();
-      recenterMap();
-      showToast(`Created trip: ${title}`);
+      // Check 2: Try fetching the live shared trip from the cloud by invite code
+      const normalizedCode = codeOrPayload.toUpperCase();
+      if (window.cloudSync && typeof window.cloudSync.fetchTripByCode === 'function') {
+        showToast("Checking cloud for trip...", true);
+        const cloudTrip = await window.cloudSync.fetchTripByCode(normalizedCode);
+        if (cloudTrip) {
+          const existingIdx = state.trips.findIndex(t => (t.inviteCode || "").toUpperCase() === normalizedCode);
+          if (existingIdx >= 0) {
+            state.trips[existingIdx] = { ...state.trips[existingIdx], ...cloudTrip };
+            state.activeTripId = state.trips[existingIdx].id;
+          } else {
+            const newId = cloudTrip.id || ("trip_" + Date.now());
+            state.trips.push({ ...cloudTrip, id: newId });
+            state.activeTripId = newId;
+          }
+          saveState();
+          window.cloudSync.listenToActiveTrip(normalizedCode);
+          input.value = "";
+          closeBottomSheet("sheetJoinTrip");
+          closeBottomSheet("sheetHolidayHub");
+          renderAllViews();
+          recenterMap();
+          showToast(`Synced "${cloudTrip.title}" from cloud!`);
+          return;
+        }
+      }
+
+      // Check 3: Match against standard 6-8 char code in current stored trips
+      const matchedTrip = state.trips.find(t => (t.inviteCode || "").toUpperCase() === normalizedCode);
+
+      if (matchedTrip) {
+        state.activeTripId = matchedTrip.id;
+        saveState();
+        input.value = "";
+        closeBottomSheet("sheetJoinTrip");
+        closeBottomSheet("sheetHolidayHub");
+        renderAllViews();
+        recenterMap();
+        showToast(`Joined trip "${matchedTrip.title}"!`);
+        return;
+      }
+
+      // Check 4: Check against the default seed trip
+      const seedTrip = DEFAULT_SEED_DATA.trips.find(t => (t.inviteCode || "").toUpperCase() === normalizedCode);
+      if (seedTrip) {
+        const cloned = JSON.parse(JSON.stringify(seedTrip));
+        cloned.id = "trip_" + Date.now();
+        state.trips.push(cloned);
+        state.activeTripId = cloned.id;
+        saveState();
+        input.value = "";
+        closeBottomSheet("sheetJoinTrip");
+        closeBottomSheet("sheetHolidayHub");
+        renderAllViews();
+        recenterMap();
+        showToast(`Restored "${cloned.title}"!`);
+        return;
+      }
+
+      showToast("Trip code not found in the cloud. Ask your companion to make an edit first or paste the Full Sync Bundle.", false);
     }
 
     function promptEditTrip(tripId, e) {
