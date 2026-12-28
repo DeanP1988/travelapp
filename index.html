@@ -2234,14 +2234,21 @@
     let activeTripUnsubscribe = null;
     let isCloudReady = false;
 
-    async function initCloudSync() {
-      if (typeof __firebase_config === 'undefined') {
-        console.warn("Cloud config not found; running in offline/local mode.");
-        return;
-      }
+    const DEFAULT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyA6oSP_PBtR8Bp8aRU-8yt_0BQ5NcI2e48",
+      authDomain: "travelplanner-93a04.firebaseapp.com",
+      databaseURL: "https://travelplanner-93a04-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "travelplanner-93a04",
+      storageBucket: "travelplanner-93a04.firebasestorage.app",
+      messagingSenderId: "598229120718",
+      appId: "1:598229120718:web:61163c847bc85785fec29f"
+    };
 
+    async function initCloudSync() {
       try {
-        const firebaseConfig = JSON.parse(__firebase_config);
+        const firebaseConfig = typeof __firebase_config !== 'undefined'
+          ? JSON.parse(__firebase_config)
+          : DEFAULT_FIREBASE_CONFIG;
         const app = initializeApp(firebaseConfig);
         db = getFirestore(app);
         auth = getAuth(app);
